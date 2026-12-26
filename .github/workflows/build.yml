@@ -69,8 +69,8 @@ jobs:
                   applicationId = "com.example.texteditornative"
                   minSdk = 24
                   targetSdk = 35
-                  versionCode = 1
-                  versionName = "1.0"
+                  versionCode = 2
+                  versionName = "1.1"
               }
 
               buildTypes {
@@ -181,8 +181,10 @@ jobs:
           cat << 'EOF' > app/src/main/java/com/example/texteditornative/MainActivity.kt
           package com.example.texteditornative
 
+          import android.content.Context
           import android.net.Uri
           import android.os.Bundle
+          import android.provider.OpenableColumns
           import android.widget.Toast
           import androidx.activity.ComponentActivity
           import androidx.activity.compose.rememberLauncherForActivityResult
@@ -192,11 +194,13 @@ jobs:
           import androidx.compose.foundation.text.BasicTextField
           import androidx.compose.material3.*
           import androidx.compose.runtime.*
+          import androidx.compose.ui.Alignment
           import androidx.compose.ui.Modifier
           import androidx.compose.ui.graphics.SolidColor
           import androidx.compose.ui.platform.LocalContext
           import androidx.compose.ui.text.TextStyle
           import androidx.compose.ui.text.font.FontFamily
+          import androidx.compose.ui.text.style.TextOverflow
           import androidx.compose.ui.unit.dp
           import androidx.compose.ui.unit.sp
           import java.io.BufferedReader
@@ -218,7 +222,20 @@ jobs:
               }
           }
 
-          @OptIn(ExperimentalMaterial3Api::class)
+          private fun queryDisplayName(context: Context, uri: Uri, fallback: String): String {
+              return try {
+                  context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                      ?.use { cursor ->
+                          val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                          if (idx >= 0 && cursor.moveToFirst()) {
+                              cursor.getString(idx)?.takeIf { it.isNotBlank() }
+                          } else null
+                      } ?: (uri.lastPathSegment?.substringAfterLast("/") ?: fallback)
+              } catch (_: Exception) {
+                  uri.lastPathSegment?.substringAfterLast("/") ?: fallback
+              }
+          }
+
           @Composable
           fun TextEditorScreen() {
               val context = LocalContext.current
@@ -248,7 +265,7 @@ jobs:
                       try {
                           textContent = readTextFromUri(it)
                           currentFileUri = it
-                          fileName = it.lastPathSegment?.substringAfterLast("/") ?: "dokumen.txt"
+                          fileName = queryDisplayName(context, it, "dokumen.txt")
                           Toast.makeText(context, "File dibuka", Toast.LENGTH_SHORT).show()
                       } catch (e: Exception) {
                           Toast.makeText(context, "Gagal membuka: ${e.message}", Toast.LENGTH_LONG).show()
@@ -263,7 +280,7 @@ jobs:
                       try {
                           writeTextToUri(it, textContent)
                           currentFileUri = it
-                          fileName = it.lastPathSegment?.substringAfterLast("/") ?: "catatan.txt"
+                          fileName = queryDisplayName(context, it, "catatan.txt")
                           Toast.makeText(context, "File tersimpan", Toast.LENGTH_SHORT).show()
                       } catch (e: Exception) {
                           Toast.makeText(context, "Gagal menyimpan: ${e.message}", Toast.LENGTH_LONG).show()
@@ -276,34 +293,37 @@ jobs:
 
               Scaffold(
                   topBar = {
-                      TopAppBar(
-                          title = {
-                              Column {
-                                  Text(
-                                      text = fileName,
-                                      style = MaterialTheme.typography.titleMedium,
-                                      maxLines = 1
-                                  )
-                                  Text(
-                                      text = "$wordCount kata · $charCount karakter",
-                                      style = MaterialTheme.typography.labelSmall,
-                                      color = MaterialTheme.colorScheme.onSurfaceVariant
-                                  )
+                      Column(
+                          modifier = Modifier
+                              .fillMaxWidth()
+                              .statusBarsPadding()
+                      ) {
+                          Row(
+                              modifier = Modifier
+                                  .fillMaxWidth()
+                                  .padding(horizontal = 8.dp, vertical = 6.dp),
+                              verticalAlignment = Alignment.CenterVertically,
+                              horizontalArrangement = Arrangement.spacedBy(4.dp)
+                          ) {
+                              TextButton(
+                                  onClick = {
+                                      textContent = ""
+                                      currentFileUri = null
+                                      fileName = "catatan_baru.txt"
+                                  },
+                                  contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                              ) {
+                                  Text("Baru", maxLines = 1, softWrap = false)
                               }
-                          },
-                          actions = {
-                              TextButton(onClick = {
-                                  textContent = ""
-                                  currentFileUri = null
-                                  fileName = "catatan_baru.txt"
-                              }) {
-                                  Text("Baru")
+                              TextButton(
+                                  onClick = {
+                                      openFileLauncher.launch(arrayOf("text/*", "application/json", "*/*"))
+                                  },
+                                  contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                              ) {
+                                  Text("Buka", maxLines = 1, softWrap = false)
                               }
-                              TextButton(onClick = {
-                                  openFileLauncher.launch(arrayOf("text/*", "application/json", "*/*"))
-                              }) {
-                                  Text("Buka")
-                              }
+                              Spacer(modifier = Modifier.weight(1f))
                               Button(
                                   onClick = {
                                       val uri = currentFileUri
@@ -318,12 +338,32 @@ jobs:
                                           saveAsFileLauncher.launch(fileName)
                                       }
                                   },
-                                  modifier = Modifier.padding(end = 8.dp)
+                                  contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
                               ) {
-                                  Text("Simpan")
+                                  Text("Simpan", maxLines = 1, softWrap = false)
                               }
                           }
-                      )
+                          Column(
+                              modifier = Modifier
+                                  .fillMaxWidth()
+                                  .padding(horizontal = 16.dp, vertical = 4.dp)
+                          ) {
+                              Text(
+                                  text = fileName,
+                                  style = MaterialTheme.typography.titleSmall,
+                                  maxLines = 1,
+                                  overflow = TextOverflow.Ellipsis
+                              )
+                              Text(
+                                  text = "$wordCount kata · $charCount karakter",
+                                  style = MaterialTheme.typography.labelSmall,
+                                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                  maxLines = 1,
+                                  overflow = TextOverflow.Ellipsis
+                              )
+                          }
+                          HorizontalDivider()
+                      }
                   }
               ) { innerPadding ->
                   Box(
